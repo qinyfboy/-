@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-cn">
+<head>
+  <meta charset="UTF-8" />
+  <title>两带电粒子一维相互作用 + 外力动画与时程曲线</title>
+  <style>
+    :root {
+      --bg: #0f1116;
+      --fg: #e6e6e6;
+      --muted: #a0a4ad;
+      --blue: #4ea1ff;
+      --red: #ff6b6b;
+      --grid: #2a2f3a;
+      --axis: #808690;
+      --cursor: #ffd166;
+      --accent: #a78bfa;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: ui-sans-serif, -apple-system, Segoe UI, Roboto, PingFang SC, Microsoft YaHei, sans-serif;
+    }
+    .wrap {
+      max-width: 1080px;
+      margin: 24px auto;
+      padding: 0 16px 48px;
+    }
+    h1 {
+      font-size: 20px;
+      margin: 0 0 10px;
+      color: var(--fg);
+    }
+    .desc {
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 16px;
+      line-height: 1.6;
+    }
+    .panel {
+      background: #151925;
+      border: 1px solid #222833;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.25);
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #d7e3ff;
+    }
+    canvas {
+      width: 100%;
+      height: 260px;
+      background: #0b0e16;
+      border-radius: 8px;
+      border: 1px solid #222833;
+    }
+    .small canvas {
+      height: 220px;
+    }
+    .legend {
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 6px;
+      transform: translateY(1px);
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin: 8px 0 2px;
+    }
+    button {
+      background: #1e2433;
+      color: var(--fg);
+      border: 1px solid #2a3142;
+      border-radius: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    button:hover { border-color: #3a445a; }
+    .kv {
+      font-size: 13px;
+      color: var(--muted);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0,1fr));
+      gap: 6px 14px;
+      margin-top: 6px;
+    }
+    .kv b { color: var(--fg); }
+    .info {
+      font-size: 13px;
+      color: var(--accent);
+      margin-top: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      padding: 4px 0;
+      height: 20px;
+    }
+    .search-form {
+      display: flex;
+      gap: 8px;
+      margin: 8px 0;
+      align-items: center;
+    }
+    .search-form label {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .search-form input {
+      background: #1a1f2e;
+      border: 1px solid #2a3142;
+      border-radius: 4px;
+      padding: 4px 8px;
+      color: var(--fg);
+      width: 80px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .search-form button {
+      padding: 4px 8px;
+      font-size: 13px;
+    }
+    .search-form select {
+      background: #1a1f2e;
+      border: 1px solid #2a3142;
+      border-radius: 4px;
+      padding: 4px 8px;
+      color: var(--fg);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>两带电粒子一维相互作用动画（含位置-时间、速度-时间曲线）</h1>
+    <div class="panel desc">
+      物理模型：1D 两同号点电荷，库仑斥力 F_c = k q^2 / r^2，B 叠加恒力 F = 3/2 N，方向始终沿 +x。<br/>
+      取 q = 1 / (5√k)（使得 kq² = 1/25）。初值：m_A=1 kg，m_B=4 kg；x_A(0)=0，x_B(0)=1/11 m；v_A(0)=v_B(0)=0.2 m/s。<br/>
+      数值方法：Velocity-Verlet 预积分后回放动画。可在代码顶部 params 中调整 T_end、dt 等参数。
+    </div>
+
+    <div class="panel">
+      <div class="controls">
+        <button id="btnToggle">暂停</button>
+        <button id="btnRestart">重播</button>
+      </div>
+      <canvas id="anim"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background: var(--blue)"></span>粒子 A（蓝）</span>
+        <span><span class="dot" style="background: var(--red)"></span>粒子 B（红）</span>
+        <span><span class="dot" style="background: var(--cursor)"></span>时间游标</span>
+      </div>
+      <div class="kv" id="kv"></div>
+    </div>
+
+    <div class="row">
+      <div class="panel small">
+        <h1>位置-时间 x(t)</h1>
+        <div class="search-form">
+          <label>查找位置:</label>
+          <select id="posParticle">
+            <option value="A">粒子A</option>
+            <option value="B">粒子B</option>
+          </select>
+          <input type="number" id="posValue" step="0.01" placeholder="输入x值">
+          <button id="posSearch">查找</button>
+        </div>
+        <canvas id="pos"></canvas>
+        <div class="info" id="posInfo">点击曲线查看坐标</div>
+      </div>
+      <div class="panel small">
+        <h1>速度-时间 v(t)</h1>
+        <div class="search-form">
+          <label>查找速度:</label>
+          <select id="velParticle">
+            <option value="A">粒子A</option>
+            <option value="B">粒子B</option>
+          </select>
+          <input type="number" id="velValue" step="0.01" placeholder="输入v值">
+          <button id="velSearch">查找</button>
+        </div>
+        <canvas id="vel"></canvas>
+        <div class="info" id="velInfo">点击曲线查看坐标</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ====== 参数区 ======
+    const params = {
+      k: 8.9875517923e9,     // 库仑常数
+      mA: 1.0,               // kg
+      mB: 4.0,               // kg
+      xA0: 0.0,              // m
+      //xB0: 1.0,
+      xB0: 1.0/11.0,         // m
+      vA0: 0.2,          // m/s
+      vB0: 0.2,          // m/s
+      Fext: 3/2,             // N (恒力，始终 +x)
+      T_end: 10.0,           // s 仿真总时长（可改）
+      dt: 1e-5,              // s 时间步长（可改）
+      sampleEvery: 8         // 采样步频，减小曲线点数
+    };
+    // 令 q = 1 / (5 sqrt(k)) => k*q*q = 1/25
+    params.q = 1.0 / (5.0 * Math.sqrt(params.k));
+    const KQQ = params.k * params.q * params.q; // = 1/25
+
+    // ====== 工具：Canvas 尺寸 DPR 适配 ======
+    function setupCanvas(canvas, cssWidth, cssHeight) {
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      canvas.width = Math.floor(cssWidth * dpr);
+      canvas.height = Math.floor(cssHeight * dpr);
+      canvas.style.width = cssWidth + "px";
+      canvas.style.height = cssHeight + "px";
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return ctx;
+    }
+
+    // ====== 物理：给定位置计算加速度 ======
+    function accelerations(xA, xB, p) {
+      const r = xB - xA; // > 0 期望
+      const r2 = r * r;
+      // 避免极端接近
+      const eps = 1e-9;
+      const F_c = KQQ / Math.max(r2, eps); // N，作用在 B 的方向为 +x
+      const aA = - F_c / p.mA;
+      const aB = (F_c + p.Fext) / p.mB;
+      return { aA, aB, r };
+    }
+
+    // ====== 数值积分：Velocity-Verlet ======
+    function simulate(p) {
+      let xA = p.xA0, xB = p.xB0;
+      let vA = p.vA0, vB = p.vB0;
+
+      let { aA, aB } = accelerations(xA, xB, p);
+
+      const T = [];
+      const XA = [], XB = [];
+      const VA = [], VB = [];
+
+      let t = 0.0;
+      let minX = Math.min(xA, xB), maxX = Math.max(xA, xB);
+      let minV = Math.min(vA, vB), maxV = Math.max(vA, vB);
+
+      const N = Math.floor(p.T_end / p.dt);
+      for (let i = 0; i <= N; i++) {
+        if (i % p.sampleEvery === 0) {
+          T.push(t);
+          XA.push(xA); XB.push(xB);
+          VA.push(vA); VB.push(vB);
+          minX = Math.min(minX, xA, xB);
+          maxX = Math.max(maxX, xA, xB);
+          minV = Math.min(minV, vA, vB);
+          maxV = Math.max(maxV, vA, vB);
+        }
+
+        // 位置更新
+        const xA_new = xA + vA * p.dt + 0.5 * aA * p.dt * p.dt;
+        const xB_new = xB + vB * p.dt + 0.5 * aB * p.dt * p.dt;
+
+        // 新加速度
+        const acc2 = accelerations(xA_new, xB_new, p);
+        const aA2 = acc2.aA, aB2 = acc2.aB;
+
+        // 速度更新
+        const vA_new = vA + 0.5 * (aA + aA2) * p.dt;
+        const vB_new = vB + 0.5 * (aB + aB2) * p.dt;
+
+        // 提交步
+        xA = xA_new; xB = xB_new;
+        vA = vA_new; vB = vB_new;
+        aA = aA2; aB = aB2;
+        t += p.dt;
+      }
+
+      return {
+        T, XA, XB, VA, VB,
+        minX, maxX, minV, maxV,
+        duration: T[T.length - 1]
+      };
+    }
+
+    // ====== 绘图通用：网格与坐标轴 ======
+    function drawGridAxes(ctx, w, h, pad, xLabel, yLabel) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = "#0b0e16";
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "#1b2130";
+      ctx.lineWidth = 1;
+      const gx = 10, gy = 8;
+      for (let i = 0; i <= gx; i++) {
+        const x = pad.l + (w - pad.l - pad.r) * i / gx;
+        ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, h - pad.b); ctx.stroke();
+      }
+      for (let j = 0; j <= gy; j++) {
+        const y = pad.t + (h - pad.t - pad.b) * j / gy;
+        ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+      }
+
+      ctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--axis");
+      ctx.font = "12px ui-sans-serif";
+      ctx.fillText(xLabel, w - pad.r - 40, h - 6);
+      ctx.save();
+      ctx.translate(8, pad.t + 14);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(yLabel, 0, 0);
+      ctx.restore();
+    }
+
+    // ====== 曲线绘制及时间游标 ======
+    function drawSeriesWithCursor(ctx, w, h, pad, T, Y1, Y2, xMin, xMax, yMin, yMax, color1, color2, cursorT) {
+      const innerW = w - pad.l - pad.r;
+      const innerH = h - pad.t - pad.b;
+      const sx = x => pad.l + innerW * (x - xMin) / (xMax - xMin || 1);
+      const sy = y => pad.t + innerH * (1 - (y - yMin) / (yMax - yMin || 1));
+
+      // A
+      ctx.strokeStyle = color1; ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < T.length; i++) {
+        const x = sx(T[i]), y = sy(Y1[i]);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // B
+      ctx.strokeStyle = color2; ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < T.length; i++) {
+        const x = sx(T[i]), y = sy(Y2[i]);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // 时间游标
+      const cx = sx(cursorT);
+      ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue("--cursor");
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(cx, pad.t); ctx.lineTo(cx, h - pad.b); ctx.stroke();
+    }
+
+    // ====== 工具：在时间序列中插值 ======
+    function sampleAt(t, T, Y) {
+      if (t <= T[0]) return Y[0];
+      if (t >= T[T.length - 1]) return Y[T.length - 1];
+      // 二分查找
+      let lo = 0, hi = T.length - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (T[mid] <= t) lo = mid; else hi = mid;
+      }
+      const f = (t - T[lo]) / (T[hi] - T[lo] || 1);
+      return Y[lo] * (1 - f) + Y[hi] * f;
+    }
+
+    // ====== 动画轨迹 ======
+    function drawAnimFrame(ctx, w, h, sim, tNow) {
+      // 背景与轨道
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = "#0b0e16";
+      ctx.fillRect(0, 0, w, h);
+
+      const pad = { l: 40, r: 40, t: 30, b: 30 };
+      const innerW = w - pad.l - pad.r;
+      const yMid = (h - pad.t - pad.b) / 2 + pad.t;
+
+      const xMin = sim.minX, xMax = sim.maxX;
+      const sx = x => pad.l + innerW * (x - xMin) / (xMax - xMin || 1);
+
+      // 轨道线
+      ctx.strokeStyle = "#1b2130";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(pad.l, yMid);
+      ctx.lineTo(w - pad.r, yMid);
+      ctx.stroke();
+
+      const xA = sampleAt(tNow, sim.T, sim.XA);
+      const xB = sampleAt(tNow, sim.T, sim.XB);
+
+      // 粒子
+      const rA = 10, rB = 12;
+      // A
+      ctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--blue");
+      ctx.beginPath();
+      ctx.arc(sx(xA), yMid, rA, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#0b0e16";
+      ctx.font = "12px ui-sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("A", sx(xA), yMid);
+      // B
+      ctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--red");
+      ctx.beginPath();
+      ctx.arc(sx(xB), yMid, rB, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#0b0e16";
+      ctx.fillText("B", sx(xB), yMid);
+
+      // x 轴标注
+      ctx.fillStyle = "#808690";
+      ctx.textAlign = "left";
+      ctx.fillText(`x 范围: [${xMin.toFixed(3)}, ${xMax.toFixed(3)}] m`, pad.l, h - 8);
+    }
+
+    // ====== 主流程 ======
+    window.addEventListener("load", () => {
+      // DOM
+      const anim = document.getElementById("anim");
+      const pos = document.getElementById("pos");
+      const vel = document.getElementById("vel");
+      const kv = document.getElementById("kv");
+      const btnToggle = document.getElementById("btnToggle");
+      const btnRestart = document.getElementById("btnRestart");
+
+      // 尺寸
+      const animCtx = setupCanvas(anim, anim.clientWidth || 1040, 260);
+      const posCtx = setupCanvas(pos, pos.clientWidth || 520, 220);
+      const velCtx = setupCanvas(vel, vel.clientWidth || 520, 220);
+
+      // 预计算轨迹
+      const sim = simulate(params);
+
+      // 信息面板
+      kv.innerHTML = `
+        <div>k = <b>${params.k.toExponential(3)}</b> N·m²/C²</div>
+        <div>q = <b>${(1/(5*Math.sqrt(params.k))).toExponential(3)}</b> C（使 kq²=1/25）</div>
+        <div>F（B, 恒力） = <b>${params.Fext.toFixed(3)}</b> N</div>
+        <div>m_A = <b>${params.mA.toFixed(1)}</b> kg, m_B = <b>${params.mB.toFixed(1)}</b> kg</div>
+        <div>x_A(0) = <b>${params.xA0.toFixed(5)}</b> m, x_B(0) = <b>${params.xB0.toFixed(5)}</b> m</div>
+        <div>v_A(0) = v_B(0) = <b>${params.vA0.toFixed(3)}</b> m/s</div>
+        <div>仿真：T_end = <b>${params.T_end}</b> s, dt = <b>${params.dt}</b> s</div>
+        <div>位置范围：[${sim.minX.toFixed(3)}, ${sim.maxX.toFixed(3)}] m</div>
+      `;
+
+      // 曲线范围
+      const pad = { l: 46, r: 18, t: 16, b: 28 };
+      const wP = pos.width / (window.devicePixelRatio||1);
+      const hP = pos.height / (window.devicePixelRatio||1);
+      const wV = vel.width / (window.devicePixelRatio||1);
+      const hV = vel.height / (window.devicePixelRatio||1);
+
+      const xMin = Math.min(sim.minX, params.xA0, params.xB0);
+      const xMax = Math.max(sim.maxX, params.xA0, params.xB0);
+      // 速度范围稍微留边
+      const vPad = 0.1 * Math.max(1e-6, sim.maxV - sim.minV);
+      const vMin = sim.minV - vPad, vMax = sim.maxV + vPad;
+
+      // 动画状态
+      let playing = true;
+      let t0 = performance.now() / 1000; // 秒
+      let base = 0; // 累计播放偏移（秒）
+      
+      // 点击位置-时间曲线显示坐标
+      const posInfo = document.getElementById("posInfo");
+      const velInfo = document.getElementById("velInfo");
+      
+      // 获取查找按钮和输入框
+      const posSearch = document.getElementById("posSearch");
+      const velSearch = document.getElementById("velSearch");
+      const posValue = document.getElementById("posValue");
+      const velValue = document.getElementById("velValue");
+      const posParticle = document.getElementById("posParticle");
+      const velParticle = document.getElementById("velParticle");
+      
+      // 更新两个图表的信息和游标
+      function updateBothCharts(t) {
+        if (t < 0 || t > sim.duration) return;
+        
+        // 计算该时刻的位置和速度
+        const xA = sampleAt(t, sim.T, sim.XA);
+        const xB = sampleAt(t, sim.T, sim.XB);
+        const vA = sampleAt(t, sim.T, sim.VA);
+        const vB = sampleAt(t, sim.T, sim.VB);
+        
+        // 显示信息
+        posInfo.textContent = `t = ${t.toFixed(3)} s, x_A = ${xA.toFixed(4)} m, x_B = ${xB.toFixed(4)} m`;
+        velInfo.textContent = `t = ${t.toFixed(3)} s, v_A = ${vA.toFixed(4)} m/s, v_B = ${vB.toFixed(4)} m/s`;
+        
+        // 跳转游标
+        playing = false;
+        base = t;
+        btnToggle.textContent = "继续";
+      }
+      
+      // 查找最接近给定值的时间点
+      function findClosestTimeByValue(values, targetValue) {
+        let closestIndex = 0;
+        let minDiff = Math.abs(values[0] - targetValue);
+        
+        for (let i = 1; i < values.length; i++) {
+          const diff = Math.abs(values[i] - targetValue);
+          if (diff < minDiff) {
+            minDiff = diff;
+            closestIndex = i;
+          }
+        }
+        
+        return sim.T[closestIndex];
+      }
+      
+      // 位置曲线点击事件
+      pos.addEventListener("click", (e) => {
+        const rect = pos.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        
+        // 将点击位置映射回物理时间
+        const innerW = wP - pad.l - pad.r;
+        const t = (x - pad.l) / innerW * sim.duration;
+        updateBothCharts(t);
+      });
+      
+      // 速度曲线点击事件
+      vel.addEventListener("click", (e) => {
+        const rect = vel.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        
+        // 将点击位置映射回物理时间
+        const innerW = wV - pad.l - pad.r;
+        const t = (x - pad.l) / innerW * sim.duration;
+        updateBothCharts(t);
+      });
+      
+      // 位置查找按钮点击事件
+      posSearch.addEventListener("click", () => {
+        const particle = posParticle.value;
+        const value = parseFloat(posValue.value);
+        
+        if (isNaN(value)) {
+          posInfo.textContent = "请输入有效的位置值";
+          return;
+        }
+        
+        // 选择对应粒子的位置数据
+        const posData = particle === "A" ? sim.XA : sim.XB;
+        
+        // 查找最接近的时间点
+        const t = findClosestTimeByValue(posData, value);
+        
+        // 更新图表和游标
+        updateBothCharts(t);
+        posInfo.textContent += ` (已找到最接近 ${value.toFixed(4)} m 的位置)`;
+      });
+      
+      // 速度查找按钮点击事件
+      velSearch.addEventListener("click", () => {
+        const particle = velParticle.value;
+        const value = parseFloat(velValue.value);
+        
+        if (isNaN(value)) {
+          velInfo.textContent = "请输入有效的速度值";
+          return;
+        }
+        
+        // 选择对应粒子的速度数据
+        const velData = particle === "A" ? sim.VA : sim.VB;
+        
+        // 查找最接近的时间点
+        const t = findClosestTimeByValue(velData, value);
+        
+        // 更新图表和游标
+        updateBothCharts(t);
+        velInfo.textContent += ` (已找到最接近 ${value.toFixed(4)} m/s 的速度)`;
+      });
+
+      btnToggle.addEventListener("click", () => {
+        playing = !playing;
+        if (playing) {
+          t0 = performance.now() / 1000;
+          btnToggle.textContent = "暂停";
+        } else {
+          base = getCursorT();
+          btnToggle.textContent = "继续";
+        }
+      });
+
+      btnRestart.addEventListener("click", () => {
+        playing = true;
+        base = 0;
+        t0 = performance.now() / 1000;
+        btnToggle.textContent = "暂停";
+      });
+
+      function getCursorT() {
+        if (!playing) return base;
+        const now = performance.now() / 1000;
+        const t = base + (now - t0);
+        return Math.min(t, sim.duration);
+      }
+
+      function frame() {
+        const tCur = getCursorT();
+
+        // 上：动画
+        drawAnimFrame(animCtx, anim.clientWidth, 260, sim, tCur);
+
+        // 左：位置-时间
+        drawGridAxes(posCtx, wP, hP, pad, "t (s)", "x (m)");
+        drawSeriesWithCursor(
+          posCtx, wP, hP, pad,
+          sim.T, sim.XA, sim.XB,
+          0, sim.duration, xMin, xMax,
+          getComputedStyle(document.body).getPropertyValue("--blue"),
+          getComputedStyle(document.body).getPropertyValue("--red"),
+          tCur
+        );
+
+        // 右：速度-时间
+        drawGridAxes(velCtx, wV, hV, pad, "t (s)", "v (m/s)");
+        drawSeriesWithCursor(
+          velCtx, wV, hV, pad,
+          sim.T, sim.VA, sim.VB,
+          0, sim.duration, vMin, vMax,
+          getComputedStyle(document.body).getPropertyValue("--blue"),
+          getComputedStyle(document.body).getPropertyValue("--red"),
+          tCur
+        );
+
+        // 自动循环播放
+        if (tCur >= sim.duration) {
+          playing = false;
+          btnToggle.textContent = "重播后继续";
+        }
+
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    });
+  </script>
+</body>
+</html>
